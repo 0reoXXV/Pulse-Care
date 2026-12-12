@@ -1,0 +1,86 @@
+{
+  "entities": {
+    "HouseholdProfile": {
+      "title": "HouseholdProfile",
+      "description": "A household member profile (e.g., Mom, Dad, Self) tracked on a shared device.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated caregiver UID" },
+        "name": { "type": "string", "description": "Display name (1-40 chars)" },
+        "relation": { "type": "string", "description": "Household relation (1-30 chars)" },
+        "ageYears": { "type": "integer", "description": "Age in years (0 if unspecified)" },
+        "colorIndex": { "type": "integer", "description": "Avatar palette index (0-5)" },
+        "targetSystolic": { "type": "integer", "description": "Target systolic mmHg (80-200)" },
+        "targetDiastolic": { "type": "integer", "description": "Target diastolic mmHg (40-130)" },
+        "notes": { "type": "string", "description": "Clinical notes or medications (0-300 chars)" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update (FieldValue.serverTimestamp())" }
+      },
+      "required": ["userId", "name", "relation", "ageYears", "colorIndex", "targetSystolic", "targetDiastolic", "notes", "createdAt", "updatedAt"]
+    },
+    "BloodPressureReading": {
+      "title": "BloodPressureReading",
+      "description": "An automatically dated systolic and diastolic blood pressure log entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated caregiver UID" },
+        "profileId": { "type": "string", "description": "Associated HouseholdProfile document ID" },
+        "systolic": { "type": "integer", "description": "Systolic pressure in mmHg (40-300)" },
+        "diastolic": { "type": "integer", "description": "Diastolic pressure in mmHg (20-200)" },
+        "pulse": { "type": "integer", "description": "Pulse in BPM (0 if omitted, else 25-250)" },
+        "status": {
+          "type": "string",
+          "enum": ["LOW", "LOWER_THAN_NORMAL", "NORMAL", "HIGHER_THAN_NORMAL", "HIGH", "VERY_HIGH"],
+          "description": "6-tier clinical blood pressure status classification"
+        },
+        "arm": {
+          "type": "string",
+          "enum": ["LEFT", "RIGHT", "UNSPECIFIED"],
+          "description": "Measurement arm"
+        },
+        "posture": {
+          "type": "string",
+          "enum": ["SITTING", "STANDING", "LYING"],
+          "description": "Body posture during measurement"
+        },
+        "note": { "type": "string", "description": "Optional context note (0-300 chars)" },
+        "recordedAtMillis": { "type": "integer", "description": "Auto-stamped epoch milliseconds of the reading" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update (FieldValue.serverTimestamp())" }
+      },
+      "required": ["userId", "profileId", "systolic", "diastolic", "pulse", "status", "arm", "posture", "note", "recordedAtMillis", "createdAt", "updatedAt"]
+    },
+    "BpReminder": {
+      "title": "BpReminder",
+      "description": "Daily scheduled blood pressure check reminder for a profile or whole household.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated caregiver UID" },
+        "profileId": { "type": "string", "description": "Target profile ID or ALL" },
+        "profileName": { "type": "string", "description": "Display label for the reminder recipient" },
+        "label": { "type": "string", "description": "Reminder title (1-60 chars)" },
+        "hour": { "type": "integer", "description": "Hour of day (0-23)" },
+        "minute": { "type": "integer", "description": "Minute of hour (0-59)" },
+        "enabled": { "type": "boolean", "description": "Whether the daily alarm is active" },
+        "requestCode": { "type": "integer", "description": "Unique PendingIntent request code" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update (FieldValue.serverTimestamp())" }
+      },
+      "required": ["userId", "profileId", "profileName", "label", "hour", "minute", "enabled", "requestCode", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/HouseholdProfile" },
+      "description": "Household profiles owned by the authenticated account."
+    },
+    "/users/{userId}/readings/{readingId}": {
+      "schema": { "$ref": "#/entities/BloodPressureReading" },
+      "description": "Blood pressure readings logged for household profiles."
+    },
+    "/users/{userId}/reminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/BpReminder" },
+      "description": "Daily blood pressure check reminders for household members."
+    }
+  }
+}

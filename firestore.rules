@@ -1,0 +1,141 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Hardened Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // --- Validation Helpers (Anti-Update-Gap Blueprints) ---
+
+    function isValidHouseholdProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
+             data.relation is string && data.relation.size() >= 1 && data.relation.size() <= 30 &&
+             data.ageYears is int && data.ageYears >= 0 && data.ageYears <= 130 &&
+             data.colorIndex is int && data.colorIndex >= 0 && data.colorIndex <= 5 &&
+             data.targetSystolic is int && data.targetSystolic >= 80 && data.targetSystolic <= 200 &&
+             data.targetDiastolic is int && data.targetDiastolic >= 40 && data.targetDiastolic <= 130 &&
+             data.notes is string && data.notes.size() <= 300 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidReading(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             isValidId(data.profileId) &&
+             data.systolic is int && data.systolic >= 40 && data.systolic <= 300 &&
+             data.diastolic is int && data.diastolic >= 20 && data.diastolic <= 200 &&
+             data.pulse is int && (data.pulse == 0 || (data.pulse >= 25 && data.pulse <= 250)) &&
+             data.status in ['LOW', 'LOWER_THAN_NORMAL', 'NORMAL', 'HIGHER_THAN_NORMAL', 'HIGH', 'VERY_HIGH'] &&
+             data.arm in ['LEFT', 'RIGHT', 'UNSPECIFIED'] &&
+             data.posture in ['SITTING', 'STANDING', 'LYING'] &&
+             data.note is string && data.note.size() <= 300 &&
+             data.recordedAtMillis is int && data.recordedAtMillis >= 946684800000 && data.recordedAtMillis <= 4102444800000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidReminder(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.profileId is string && data.profileId.size() >= 1 && data.profileId.size() <= 128 &&
+             (data.profileId == 'ALL' || isValidId(data.profileId)) &&
+             data.profileName is string && data.profileName.size() >= 1 && data.profileName.size() <= 40 &&
+             data.label is string && data.label.size() >= 1 && data.label.size() <= 60 &&
+             data.hour is int && data.hour >= 0 && data.hour <= 23 &&
+             data.minute is int && data.minute >= 0 && data.minute <= 59 &&
+             data.enabled is bool &&
+             data.requestCode is int && data.requestCode >= 1 && data.requestCode <= 2147483647 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // --- Collection Rules ---
+
+    match /users/{userId}/profiles/{profileId} {
+      allow get: if isOwner(userId) && isValidId(profileId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(profileId) &&
+                       incoming().keys().hasAll(['userId', 'name', 'relation', 'ageYears', 'colorIndex', 'targetSystolic', 'targetDiastolic', 'notes', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'name', 'relation', 'ageYears', 'colorIndex', 'targetSystolic', 'targetDiastolic', 'notes', 'createdAt', 'updatedAt']) &&
+                       isValidHouseholdProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(profileId) &&
+                       isValidHouseholdProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'relation', 'ageYears', 'colorIndex', 'targetSystolic', 'targetDiastolic', 'notes', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(profileId);
+    }
+
+    match /users/{userId}/readings/{readingId} {
+      allow get: if isOwner(userId) && isValidId(readingId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(readingId) &&
+                       incoming().keys().hasAll(['userId', 'profileId', 'systolic', 'diastolic', 'pulse', 'status', 'arm', 'posture', 'note', 'recordedAtMillis', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'profileId', 'systolic', 'diastolic', 'pulse', 'status', 'arm', 'posture', 'note', 'recordedAtMillis', 'createdAt', 'updatedAt']) &&
+                       isValidReading(incoming(), userId) &&
+                       exists(/databases/$(database)/documents/users/$(userId)/profiles/$(incoming().profileId));
+
+      allow update: if isOwner(userId) &&
+                       isValidId(readingId) &&
+                       isValidReading(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().profileId == existing().profileId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['systolic', 'diastolic', 'pulse', 'status', 'arm', 'posture', 'note', 'recordedAtMillis', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(readingId);
+    }
+
+    match /users/{userId}/reminders/{reminderId} {
+      allow get: if isOwner(userId) && isValidId(reminderId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(reminderId) &&
+                       incoming().keys().hasAll(['userId', 'profileId', 'profileName', 'label', 'hour', 'minute', 'enabled', 'requestCode', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'profileId', 'profileName', 'label', 'hour', 'minute', 'enabled', 'requestCode', 'createdAt', 'updatedAt']) &&
+                       isValidReminder(incoming(), userId) &&
+                       (incoming().profileId == 'ALL' || exists(/databases/$(database)/documents/users/$(userId)/profiles/$(incoming().profileId)));
+
+      allow update: if isOwner(userId) &&
+                       isValidId(reminderId) &&
+                       isValidReminder(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['profileId', 'profileName', 'label', 'hour', 'minute', 'enabled', 'requestCode', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(reminderId);
+    }
+  }
+}

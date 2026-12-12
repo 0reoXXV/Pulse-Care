@@ -1,0 +1,6 @@
+{
+  "name": "PulseCare",
+  "description": "Household blood pressure monitor with multi-profile switching, clinical status indicators, daily reminders, weekly trend charts, and PDF doctor reports.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
